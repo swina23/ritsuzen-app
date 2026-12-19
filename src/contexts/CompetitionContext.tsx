@@ -7,7 +7,17 @@ import { LocalStorageBackend } from '../lib/storage/LocalStorageBackend';
 import type { StorageBackend } from '../lib/storage/StorageBackend';
 import { generateCompetitionId, generateParticipantId } from '../utils/idGeneration';
 import { DEFAULT_FINAL_BELL_SECONDS, DEFAULT_ROUNDS_COUNT, STOP_AFTER_AUTO_START_GUARD_SECONDS } from '../utils/constants';
-import { getGroupNumbers, INITIAL_TIMER_STATE, isTimingComplete, isTimingEnabled, resolveTimerGroup, stopTimer } from '../utils/timing';
+import {
+  getGroupNumbers,
+  INITIAL_TIMER_STATE,
+  isTimerPaused,
+  isTimingComplete,
+  isTimingEnabled,
+  resolveTimerGroup,
+  resumeTimer,
+  stopTimer,
+  toIdleTimer
+} from '../utils/timing';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { normalizeCompetition } from '../utils/competitionMigration';
 import { moveParticipantUp as moveUp, moveParticipantDown as moveDown } from '../utils/arrayUtils';
@@ -31,6 +41,10 @@ interface CompetitionContextType {
   startTimer: () => void;
   /** 今の組の計測を終え、次の組の計測を同時に始める */
   stopTimer: () => void;
+  /** 計測中の組の時計を一時停止する（的の掛け替えなどで会場の時計を止めたとき） */
+  pauseTimer: () => void;
+  /** 一時停止した時計を再開する。止めていた時間は所要時間に含めない */
+  resumeTimer: () => void;
   /** 自動で始まった次の組の計測を取り消し、待機に戻す */
   cancelTimerStart: () => void;
   /** 待機中に、次に計る組を選び直す */
@@ -56,6 +70,8 @@ type CompetitionAction =
   // 時刻はreducerの外で取って渡す（reducerを純粋に保つため）
   | { type: 'START_TIMER'; payload: { now: number } }
   | { type: 'STOP_TIMER'; payload: { now: number } }
+  | { type: 'PAUSE_TIMER'; payload: { now: number } }
+  | { type: 'RESUME_TIMER'; payload: { now: number } }
   | { type: 'CANCEL_TIMER_START' }
   | { type: 'SELECT_TIMER_TARGET'; payload: { roundNumber: number; group: number } }
   | { type: 'RESET_TIMING' };
@@ -325,7 +341,7 @@ const competitionReducer = (state: CompetitionState, action: CompetitionAction):
         ...state,
         competition: {
           ...state.competition,
-          timer: { ...timer, group, startedAt: action.payload.now, autoStarted: false },
+          timer: { ...timer, group, startedAt: action.payload.now, pausedAt: null, autoStarted: false },
           updatedAt: new Date().toISOString()
         }
       };
@@ -335,6 +351,8 @@ const competitionReducer = (state: CompetitionState, action: CompetitionAction):
       if (!state.competition) return state;
       const timer = state.competition.timer;
       if (timer?.startedAt == null) return state;
+      // 一時停止中は再開してから止めてもらう（止めていた時間の扱いが曖昧になるため、ボタンも出していない）
+      if (isTimerPaused(timer)) return state;
       // ストップの2度押しで、自動スタートしたばかりの組を0秒で記録しない
       if (timer.autoStarted && action.payload.now - timer.startedAt < STOP_AFTER_AUTO_START_GUARD_SECONDS * 1000) {
         return state;
@@ -350,6 +368,35 @@ const competitionReducer = (state: CompetitionState, action: CompetitionAction):
       };
     }
 
+    case 'PAUSE_TIMER': {
+      const timer = state.competition?.timer;
+      if (!state.competition || timer?.startedAt == null || isTimerPaused(timer)) return state;
+      // 止めていた時間を除いた経過で数えるため、自動スタート直後の2度押し防止（3秒）も止めていた時間を含めない
+
+      return {
+        ...state,
+        competition: {
+          ...state.competition,
+          timer: { ...timer, pausedAt: action.payload.now },
+          updatedAt: new Date().toISOString()
+        }
+      };
+    }
+
+    case 'RESUME_TIMER': {
+      const timer = state.competition?.timer;
+      if (!state.competition || !timer || !isTimerPaused(timer)) return state;
+
+      return {
+        ...state,
+        competition: {
+          ...state.competition,
+          timer: resumeTimer(timer, action.payload.now),
+          updatedAt: new Date().toISOString()
+        }
+      };
+    }
+
     case 'CANCEL_TIMER_START': {
       if (state.competition?.timer?.startedAt == null) return state;
 
@@ -357,7 +404,7 @@ const competitionReducer = (state: CompetitionState, action: CompetitionAction):
         ...state,
         competition: {
           ...state.competition,
-          timer: { ...state.competition.timer, startedAt: null, autoStarted: false },
+          timer: toIdleTimer(state.competition.timer),
           updatedAt: new Date().toISOString()
         }
       };
@@ -372,7 +419,7 @@ const competitionReducer = (state: CompetitionState, action: CompetitionAction):
         ...state,
         competition: {
           ...state.competition,
-          timer: { ...action.payload, startedAt: null, autoStarted: false },
+          timer: { ...action.payload, startedAt: null, pausedAt: null, autoStarted: false },
           updatedAt: new Date().toISOString()
         }
       };
@@ -413,7 +460,7 @@ const reducerWithTimingGuard = (state: CompetitionState, action: CompetitionActi
     ...next,
     competition: {
       ...competition,
-      timer: { ...competition.timer, startedAt: null, autoStarted: false }
+      timer: toIdleTimer(competition.timer)
     }
   };
 };
@@ -576,7 +623,7 @@ export const CompetitionProvider: React.FC<{ children: ReactNode }> = ({ childre
       status: 'finished',
       // 計測中のまま終えると、履歴から開いたときに止められない計測が残る
       ...(state.competition.timer && {
-        timer: { ...state.competition.timer, startedAt: null, autoStarted: false }
+        timer: toIdleTimer(state.competition.timer)
       }),
       updatedAt: new Date().toISOString()
     };
@@ -598,6 +645,14 @@ export const CompetitionProvider: React.FC<{ children: ReactNode }> = ({ childre
 
   const stopTimerAction = () => {
     dispatch({ type: 'STOP_TIMER', payload: { now: Date.now() } });
+  };
+
+  const pauseTimer = () => {
+    dispatch({ type: 'PAUSE_TIMER', payload: { now: Date.now() } });
+  };
+
+  const resumeTimerAction = () => {
+    dispatch({ type: 'RESUME_TIMER', payload: { now: Date.now() } });
   };
 
   const cancelTimerStart = () => {
@@ -628,6 +683,8 @@ export const CompetitionProvider: React.FC<{ children: ReactNode }> = ({ childre
       finishCompetition,
       startTimer,
       stopTimer: stopTimerAction,
+      pauseTimer,
+      resumeTimer: resumeTimerAction,
       cancelTimerStart,
       selectTimerTarget,
       resetTiming

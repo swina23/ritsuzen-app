@@ -30,7 +30,10 @@ export interface ParticipantRecord {
   rankWithHandicap: number;
 }
 
-/** 1つの組（グループ）が1立を引き終えるまでの計時記録。時刻はエポックミリ秒 */
+/**
+ * 1つの組（グループ）が1立を引き終えるまでの計時記録。時刻はエポックミリ秒。
+ * 一時停止した組の startedAt は止めていた時間のぶん後ろにずれている（TimerState.startedAt を参照）
+ */
 export interface GroupTiming {
   roundNumber: number;
   group: number;
@@ -49,8 +52,17 @@ export interface TimerState {
   roundNumber: number;
   /** 次に計る（または計測中の）グループ番号 */
   group: number;
-  /** 計測中なら開始時刻。待機中は null */
+  /**
+   * 計測中なら開始時刻。待機中は null。
+   * 一時停止から再開すると、止めていた時間のぶん後ろにずらす（止めていた時間を所要時間に含めないため）。
+   * そのため実際に揖をした時刻とは限らない
+   */
   startedAt: number | null;
+  /**
+   * 一時停止中なら止めた時刻。的の掛け替えなどで会場の時計を止めたときに使う。
+   * 一時停止の機能より前のデータには無いため任意
+   */
+  pausedAt?: number | null;
   /** 前の組のストップで自動的に始まった計測か。取り消しボタンを出すかの判定に使う */
   autoStarted: boolean;
 }

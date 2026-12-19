@@ -4,6 +4,7 @@
  * 1組が本座で揖をした時点からスタートし、最後の人が最後の矢を射終えた時点でストップする。
  * ストップすると次の組が同時にスタートする（普段は前の組の最後の矢と同時に揖をするため）。
  * 準備の遅れや休憩で同時でなかったときは、自動スタートを取り消して待機に戻す。
+ * 的の掛け替えなどで会場の時計を止めたときは一時停止し、止めていた時間は所要時間に含めない。
  */
 
 import { Competition, GroupTiming, Participant, TimerState } from '../types';
@@ -17,6 +18,7 @@ export const INITIAL_TIMER_STATE: TimerState = {
   roundNumber: 1,
   group: 1,
   startedAt: null,
+  pausedAt: null,
   autoStarted: false
 };
 
@@ -104,8 +106,8 @@ export const stopTimer = (
   const nextRecorded =
     next !== null && nextTimings.some(t => t.roundNumber === next.roundNumber && t.group === next.group);
   const nextTimer: TimerState = next
-    ? { ...next, startedAt: nextRecorded ? null : now, autoStarted: !nextRecorded }
-    : { roundNumber: competition.roundsCount + 1, group: groupNumbers[0], startedAt: null, autoStarted: false };
+    ? { ...next, startedAt: nextRecorded ? null : now, pausedAt: null, autoStarted: !nextRecorded }
+    : { roundNumber: competition.roundsCount + 1, group: groupNumbers[0], startedAt: null, pausedAt: null, autoStarted: false };
 
   return { groupTimings: nextTimings, timer: nextTimer };
 };
@@ -141,6 +143,38 @@ export const buildTimingTable = (competition: Competition): TimingTable | null =
     }))
   };
 };
+
+/**
+ * 一時停止中か。
+ * 開始より前の pausedAt は、一時停止を知らない古い版の画面が取り消し→スタートして残した古い値なので無視する
+ */
+export const isTimerPaused = (timer: TimerState): boolean =>
+  timer.startedAt !== null && timer.pausedAt != null && timer.pausedAt >= timer.startedAt;
+
+/**
+ * 再開。止めていた時間のぶん開始時刻を後ろにずらし、経過時間を止めた時点の値から続ける。
+ * こうすると記録（GroupTiming）は従来どおり開始・終了の2時刻だけで、止めていた時間を除いた所要時間になる
+ */
+export const resumeTimer = (timer: TimerState, now: number): TimerState => {
+  if (timer.startedAt === null || timer.pausedAt == null || !isTimerPaused(timer)) return timer;
+  // 端末の時計が戻っていても開始時刻を前にずらさない
+  const pausedMs = Math.max(0, now - timer.pausedAt);
+  return { ...timer, startedAt: timer.startedAt + pausedMs, pausedAt: null };
+};
+
+/** 計測中の組の経過秒。一時停止中は止めた時点で止まる。待機中は null */
+export const getElapsedSeconds = (timer: TimerState, now: number): number | null => {
+  if (timer.startedAt === null) return null;
+  return toElapsedSeconds(timer.startedAt, isTimerPaused(timer) ? timer.pausedAt! : now);
+};
+
+/** 計測をやめて待機に戻した状態。一時停止の印も一緒に消す */
+export const toIdleTimer = (timer: TimerState): TimerState => ({
+  ...timer,
+  startedAt: null,
+  pausedAt: null,
+  autoStarted: false
+});
 
 /** 経過ミリ秒を秒に。端末の時計が戻った場合に負にならないよう0で止める */
 export const toElapsedSeconds = (startedAt: number, now: number): number =>

@@ -126,7 +126,23 @@
   }
 }
 
+/* 一時停止中は鈴の予告ではなく「止まっている」ことを知らせる */
+.timer-panel.is-paused {
+  border-style: dashed;
+}
+
+.timer-panel.is-paused .timer-phase,
+.timer-panel.is-paused .timer-display {
+  animation: none;
+}
+
+.timer-panel.is-paused .timer-phase {
+  color: #1565c0;
+  animation: timer-blink 1s steps(2, start) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .timer-panel.is-paused .timer-phase,
   .timer-panel.phase-soon .timer-phase,
   .timer-panel.phase-finalSoon .timer-phase,
   .timer-panel.phase-over .timer-display,
@@ -177,6 +193,18 @@
 
 .timer-btn.stop {
   background-color: #f44336;
+}
+
+.timer-btn.resume {
+  background-color: #4caf50;
+}
+
+.timer-btn.pause {
+  padding: 10px;
+  font-size: 16px;
+  background-color: #fff;
+  color: #1565c0;
+  border: 2px solid #1565c0;
 }
 
 .timer-btn.cancel {

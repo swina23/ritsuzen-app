@@ -3,6 +3,7 @@ import { useCompetition } from '../contexts/CompetitionContext';
 import { CANCEL_AUTO_START_WINDOW_SECONDS } from '../utils/constants';
 import {
   formatDuration,
+  getElapsedSeconds,
   getFinalBellSeconds,
   getGroupNumbers,
   getNextTarget,
@@ -11,10 +12,10 @@ import {
   getWarningBellSeconds,
   INITIAL_TIMER_STATE,
   isOverFinalBell,
+  isTimerPaused,
   isTimingComplete,
   resolveTimerGroup,
-  TimerPhase,
-  toElapsedSeconds
+  TimerPhase
 } from '../utils/timing';
 import { formatGroup } from '../utils/formatters';
 import ConfirmModal from './ConfirmModal';
@@ -46,19 +47,33 @@ const pointOnCircle = (degrees: number, radius: number) => {
  * 色と文字で知らせるだけにしている。
  */
 const TimerPanel: React.FC = () => {
-  const { state, startTimer, stopTimer, cancelTimerStart, selectTimerTarget, resetTiming } = useCompetition();
+  const {
+    state,
+    startTimer,
+    stopTimer,
+    pauseTimer,
+    resumeTimer,
+    cancelTimerStart,
+    selectTimerTarget,
+    resetTiming
+  } = useCompetition();
   const competition = state.competition;
   const timer = competition?.timer ?? INITIAL_TIMER_STATE;
+  // 一時停止中も「計測中の組がある」状態に含める（組の選び替えやリセットはできない）
   const running = timer.startedAt !== null;
+  const paused = isTimerPaused(timer);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
   // 表示の更新用。経過時間そのものは保存した開始時刻から毎回計算する
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!running) return;
+    if (!running || paused) return;
+    // 一時停止中は now が止めた時点のまま古くなっている。再開直後にそれで計算すると
+    // 最初の更新まで 0:00 や「スタートを取り消す」がちらつくので、すぐ今の時刻にする
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
-  }, [running]);
+  }, [running, paused]);
 
   const groupNumbers = useMemo(
     () => getGroupNumbers(competition?.participants ?? []),
@@ -75,13 +90,15 @@ const TimerPanel: React.FC = () => {
   // 待機中に組分けを変えて選んでいた組が無くなっても、実際に計る組を見せる
   const targetGroup = running ? timer.group : resolveTimerGroup(timer.group, groupNumbers);
 
-  // 開始直後は now が開始時刻より古いことがあるが、toElapsedSeconds が0で止める
-  const elapsedSeconds = timer.startedAt !== null ? toElapsedSeconds(timer.startedAt, now) : null;
+  // 開始直後や再開直後は now が開始時刻より古いことがあるが、0で止まる
+  const elapsedSeconds = getElapsedSeconds(timer, now);
   const phase = getTimerPhase(elapsedSeconds, finalBellSeconds);
   const overSeconds = elapsedSeconds !== null ? elapsedSeconds - finalBellSeconds : 0;
 
+  // 60秒は止めていた時間を除いた経過で数える（再開で開始時刻をずらすため）。実際に引いていた時間なので、それでよい
   const canCancelStart =
     running &&
+    !paused &&
     timer.autoStarted &&
     timer.startedAt !== null &&
     now - timer.startedAt < CANCEL_AUTO_START_WINDOW_SECONDS * 1000;
@@ -97,7 +114,7 @@ const TimerPanel: React.FC = () => {
   const roundOptions = Array.from({ length: competition.roundsCount }, (_, i) => i + 1);
 
   return (
-    <aside className={`timer-panel phase-${phase}`} aria-label="計時">
+    <aside className={`timer-panel phase-${phase}${paused ? ' is-paused' : ''}`} aria-label="計時">
       <div className="timer-target">
         {complete ? '全組の計測が終わりました' : `${timer.roundNumber}立目 ${formatGroup(targetGroup)}`}
       </div>
@@ -127,7 +144,7 @@ const TimerPanel: React.FC = () => {
           <div className="timer-display" role="timer">
             {formatDuration(elapsedSeconds ?? 0)}
           </div>
-          <div className="timer-phase">{PHASE_LABELS[phase]}</div>
+          <div className="timer-phase">{paused ? '一時停止中' : PHASE_LABELS[phase]}</div>
           {phase === 'over' && (
             <div className="timer-over">超過 +{formatDuration(overSeconds)}</div>
           )}
@@ -146,7 +163,15 @@ const TimerPanel: React.FC = () => {
               スタート
             </button>
           )}
-          {running && (
+          {paused && (
+            <>
+              <button type="button" className="timer-btn resume" onClick={resumeTimer}>
+                再開
+              </button>
+              <p className="timer-hint">止めていた時間は所要時間に含めません</p>
+            </>
+          )}
+          {running && !paused && (
             <>
               <button type="button" className="timer-btn stop" onClick={stopTimer}>
                 ストップ
@@ -160,6 +185,11 @@ const TimerPanel: React.FC = () => {
                   スタートを取り消す
                 </button>
               )}
+              {/* 的の掛け替えなどで会場の時計を止めたとき用。ストップと押し違えないよう控えめにし、
+                  ストップの次によく押す「スタートを取り消す」の位置を変えないよう一番下に置く */}
+              <button type="button" className="timer-btn pause" onClick={pauseTimer}>
+                一時停止
+              </button>
             </>
           )}
 
