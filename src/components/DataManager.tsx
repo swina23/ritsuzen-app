@@ -8,6 +8,7 @@ import CompetitionHistorySection from './data-manager/CompetitionHistorySection'
 
 const DataManager: React.FC = () => {
   const [importStatus, setImportStatus] = useState<string>('');
+  const [mastersVersion, setMastersVersion] = useState(0);
   
   const handleStatusUpdate = (message: string) => {
     setImportStatus(message);
@@ -15,7 +16,8 @@ const DataManager: React.FC = () => {
   };
   
   const handleMastersUpdated = () => {
-    // マスター更新時の処理（必要に応じて）
+    // 値を変えてマスター一覧に再読み込みさせる
+    setMastersVersion(version => version + 1);
   };
 
 
@@ -36,7 +38,8 @@ const DataManager: React.FC = () => {
       
       <StatusMessage message={importStatus} />
       
-      <ParticipantMasterSection 
+      <ParticipantMasterSection
+        mastersVersion={mastersVersion}
         onStatusUpdate={handleStatusUpdate}
       />
       

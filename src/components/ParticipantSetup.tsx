@@ -238,7 +238,7 @@ const ParticipantSetup: React.FC = () => {
                 <div className="filter-group">
                   <label>段位フィルタ:</label>
                   <select
-                    value={filterRank || ''}
+                    value={filterRank ?? ''}
                     onChange={(e) => setFilterRank(e.target.value ? Number(e.target.value) : null)}
                     disabled={isFinished}
                   >

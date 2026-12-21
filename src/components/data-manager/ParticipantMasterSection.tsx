@@ -12,10 +12,13 @@ import ConfirmModal from '../ConfirmModal';
 
 interface ParticipantMasterSectionProps {
   onStatusUpdate: (message: string) => void;
+  /** 読み込みなど、外部でマスターが更新されるたびに変わる値 */
+  mastersVersion: number;
 }
 
 const ParticipantMasterSection: React.FC<ParticipantMasterSectionProps> = ({ 
-  onStatusUpdate 
+  onStatusUpdate,
+  mastersVersion
 }) => {
   const [masters, setMasters] = useState<ParticipantMaster[]>([]);
   const [showMasters, setShowMasters] = useState(false);
@@ -29,7 +32,7 @@ const ParticipantMasterSection: React.FC<ParticipantMasterSectionProps> = ({
   
   useEffect(() => {
     loadMasters();
-  }, []);
+  }, [mastersVersion]);
 
   const handleDeleteMaster = (masterId: string, masterName: string) => {
     setDeleteTarget({ id: masterId, name: masterName });
