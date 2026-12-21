@@ -37,7 +37,7 @@ const ConfirmModal: React.FC<ConfirmModalProps> = ({
         <p className="modal-message">{message}</p>
         <div className="modal-actions">
           {!hideCancel && (
-            <button className="modal-cancel-btn" onClick={onCancel}>
+            <button className="modal-cancel-btn" onClick={onCancel} autoFocus>
               {cancelLabel}
             </button>
           )}

@@ -24,6 +24,7 @@ import { useParticipantMasters } from '../hooks/useStorage';
 import { sortMastersByReading, sortParticipantsByOrder, filterByRank } from '../utils/arrayUtils';
 import { getGroupInfo, groupParticipants } from '../utils/grouping';
 import SortableParticipantItem from './SortableParticipantItem';
+import ConfirmModal from './ConfirmModal';
 
 const ParticipantSetup: React.FC = () => {
   const { state, addParticipant, removeParticipant, reorderParticipants, applyAutoGrouping, clearGrouping } = useCompetition();
@@ -40,6 +41,7 @@ const ParticipantSetup: React.FC = () => {
   const [showMasters, setShowMasters] = useState(true);
   const [filterRank, setFilterRank] = useState<number | null>(null);
   const [groupSize, setGroupSize] = useState<number>(5);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -234,6 +236,13 @@ const ParticipantSetup: React.FC = () => {
     [selectedMasters, addedMasterIds, selectableMasterIds]
   );
 
+  // 削除すると射の記録ごと消えて戻せないため、必ず確認を挟む
+  const confirmRemoveParticipant = useCallback(() => {
+    if (!removeTarget) return;
+    removeParticipant(removeTarget.id);
+    setRemoveTarget(null);
+  }, [removeTarget, removeParticipant]);
+
   const filteredMasters = useMemo(() => {
     return filterByRank(masters, filterRank);
   }, [masters, filterRank]);
@@ -303,6 +312,15 @@ const ParticipantSetup: React.FC = () => {
 
   return (
     <div className="participant-setup">
+      <ConfirmModal
+        isOpen={removeTarget !== null}
+        title={`「${removeTarget?.name}」を大会から削除しますか？`}
+        message={"・入力済みの記録もすべて削除されます\n・この操作は取り消せません\n\n※参加者マスターには影響しません"}
+        confirmLabel="削除する"
+        danger={true}
+        onConfirm={confirmRemoveParticipant}
+        onCancel={() => setRemoveTarget(null)}
+      />
       <h2>参加者登録</h2>
 
       {isFinished && (
@@ -331,7 +349,7 @@ const ParticipantSetup: React.FC = () => {
                 <div className="filter-group">
                   <label>段位フィルタ:</label>
                   <select
-                    value={filterRank || ''}
+                    value={filterRank ?? ''}
                     onChange={(e) => setFilterRank(e.target.value ? Number(e.target.value) : null)}
                     disabled={isFinished}
                   >
@@ -529,7 +547,7 @@ const ParticipantSetup: React.FC = () => {
                             index={globalIndex}
                             handicapEnabled={state.competition?.handicapEnabled || false}
                             isFinished={isFinished}
-                            onRemove={() => removeParticipant(participant.id)}
+                            onRemove={() => setRemoveTarget({ id: participant.id, name: participant.name })}
                             groupNum={participant.group}
                           />
                         );
@@ -544,7 +562,7 @@ const ParticipantSetup: React.FC = () => {
                       index={index}
                       handicapEnabled={state.competition?.handicapEnabled || false}
                       isFinished={isFinished}
-                      onRemove={() => removeParticipant(participant.id)}
+                      onRemove={() => setRemoveTarget({ id: participant.id, name: participant.name })}
                     />
                   ))
                 )}
