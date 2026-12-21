@@ -35,6 +35,7 @@ const ParticipantSetup: React.FC = () => {
   const [filterRank, setFilterRank] = useState<number | null>(null);
   const [groupSize, setGroupSize] = useState<number>(5);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -132,6 +133,12 @@ const ParticipantSetup: React.FC = () => {
     setDeleteTarget(null);
   }, [deleteTarget, loadMasters]);
 
+  const confirmRemoveParticipant = useCallback(() => {
+    if (!removeTarget) return;
+    removeParticipant(removeTarget.id);
+    setRemoveTarget(null);
+  }, [removeTarget, removeParticipant]);
+
   const filteredMasters = useMemo(() => {
     return filterByRank(masters, filterRank);
   }, [masters, filterRank]);
@@ -193,6 +200,15 @@ const ParticipantSetup: React.FC = () => {
         danger={true}
         onConfirm={confirmDeleteMaster}
         onCancel={() => setDeleteTarget(null)}
+      />
+      <ConfirmModal
+        isOpen={removeTarget !== null}
+        title={`「${removeTarget?.name}」を大会から削除しますか？`}
+        message={"・入力済みの記録もすべて削除されます\n・この操作は取り消せません\n\n※参加者マスターには影響しません"}
+        confirmLabel="削除する"
+        danger={true}
+        onConfirm={confirmRemoveParticipant}
+        onCancel={() => setRemoveTarget(null)}
       />
       <h2>参加者登録</h2>
 
@@ -397,7 +413,7 @@ const ParticipantSetup: React.FC = () => {
                             index={globalIndex}
                             handicapEnabled={state.competition?.handicapEnabled || false}
                             isFinished={isFinished}
-                            onRemove={() => removeParticipant(participant.id)}
+                            onRemove={() => setRemoveTarget({ id: participant.id, name: participant.name })}
                             groupNum={participant.group}
                           />
                         );
@@ -412,7 +428,7 @@ const ParticipantSetup: React.FC = () => {
                       index={index}
                       handicapEnabled={state.competition?.handicapEnabled || false}
                       isFinished={isFinished}
-                      onRemove={() => removeParticipant(participant.id)}
+                      onRemove={() => setRemoveTarget({ id: participant.id, name: participant.name })}
                     />
                   ))
                 )}

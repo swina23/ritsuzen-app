@@ -317,7 +317,8 @@ export class StorageManager {
       
       const newMasters = importData.participantMasters
         .filter((master: any) => {
-          return master.name && master.rank && !existingNames.has(master.name);
+          // 無段は rank が 0 なので、真偽値ではなく数値かどうかで判定する
+          return master.name && Number.isFinite(master.rank) && !existingNames.has(master.name);
         })
         .map((master: any) => ({
           ...master,
